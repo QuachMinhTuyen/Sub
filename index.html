@@ -24,7 +24,7 @@ summary{cursor:pointer;margin:4px 0 8px}
 #status{margin:8px 0;min-height:26px}
 #wrap{position:relative;aspect-ratio:16/9;background:#000;container-type:inline-size;border:3px solid var(--line)}
 #wrap iframe{width:100%;height:100%;border:0}
-#sub{position:absolute;bottom:9%;left:6%;right:6%;text-align:center;pointer-events:none;color:#fff;font:600 calc(clamp(12px,3.3cqw,28px)*var(--k))/1.45 system-ui,sans-serif;text-shadow:1px 1px 2px #000}
+#sub{position:absolute;bottom:9%;left:2%;right:2%;text-align:center;white-space:nowrap;pointer-events:none;color:#fff;font:600 calc(clamp(12px,3.3cqw,28px)*var(--k))/1.45 system-ui,sans-serif;text-shadow:1px 1px 2px #000}
 #sub span{background:#000a;padding:1px 6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 #wrap:fullscreen{aspect-ratio:auto;border:0}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
@@ -83,6 +83,21 @@ function load(id){
   });
 }
 
+// Tách câu dài tại dấu câu hoặc trước liên từ, không cắt giữa cụm từ
+function split(t,max=42){
+  if(t.length<=max) return [t];
+  let best=0,score=1e9;
+  for(let i=t.indexOf(' ');i>0;i=t.indexOf(' ',i+1)){
+    if(i<10||t.length-i<10) continue;
+    const punct=/[,.;:!?…]$/.test(t.slice(0,i));
+    const link=/^ (và|nhưng|rằng|vì|để|khi|mà|nên|hoặc|nếu|thì|trong khi|sau khi|trước khi|cho đến) /i.test(t.slice(i));
+    const s=Math.abs(i-t.length/2)+(punct?0:link?8:1000);
+    if(s<score){score=s;best=i}
+  }
+  if(!best||(score>=900&&t.length<=60)) return [t];
+  return [...split(t.slice(0,best),max),...split(t.slice(best+1),max)];
+}
+
 async function ask(model,link,start,end){
   const prompt=`Bạn là dịch giả phụ đề sang tiếng Việt. Làm phụ đề cho đúng đoạn video được gửi.
 
@@ -93,7 +108,7 @@ NGHE VÀ CHÉP
 DỊCH ("text")
 - Đúng nghĩa và đủ ý, không tóm tắt, không thêm bình luận. Hiểu cả câu và các câu xung quanh rồi mới dịch, không dịch từng chữ; thành ngữ, tiếng lóng dịch theo nghĩa.
 - Giữ bầu không khí và giọng điệu (hồi hộp, bí ẩn, hài, mỉa mai), giữ cả sự ngập ngừng hay câu bỏ lửng có chủ ý.
-- Xưng hô: theo ghi chú của người dùng; nếu không có, người kể nói với khán giả là "mình - các bạn", các nhân vật xưng theo quan hệ và giữ nhất quán.
+- Xưng hô: theo ghi chú người dùng nếu có. Nếu không, người kể mặc định xưng "tôi - các bạn"; dùng "mình" khi giọng thân mật, vui, tâm sự. Nhân vật xưng theo quan hệ và tình huống (tôi/cậu, mình/bạn, tao/mày chỉ khi bản gốc thật sự gay gắt). Không đổi qua lại vô cớ, không gượng hay thô. Tiếng Việt cho phép thì lược bớt chủ ngữ lặp.
 - GIỮ NGUYÊN tên riêng, biệt danh, tên kênh, game, vật phẩm, mật mã, chuỗi ký tự.
 - Chơi chữ hoặc câu đố phụ thuộc vào tiếng gốc: giữ nguyên từ gốc. TUYỆT ĐỐI không thêm chú thích, giải nghĩa hay ngoặc ( ) bên cạnh.
 
@@ -114,7 +129,7 @@ TRƯỚC KHI TRẢ KẾT QUẢ
 
 THỜI GIAN
 - start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau.
-- Mỗi phụ đề tối đa khoảng 80 ký tự và 6 giây, tách ở chỗ ngắt ý tự nhiên.
+- Mỗi phụ đề phải vừa MỘT dòng: tối đa 40 ký tự, không xuống dòng. Câu dài thì tách thành nhiều phụ đề nối tiếp, chia thời gian theo lời nói. Chỉ tách ở ranh giới cụm ý (dấu câu, trước liên từ); không xẻ đôi từ ghép, cụm danh từ, tên riêng hay số đi với đơn vị.
 Không có lời thoại lẫn chữ quan trọng thì "subs" là mảng rỗng.
 
 Ghi chú người dùng: ${$('note').value||'không có'}
@@ -134,7 +149,11 @@ Các câu ngay trước (giữ mạch và xưng hô): ${subs.slice(-15).map(x=>x
   let list=out.subs.map(x=>({a:toSec(x.start),b:toSec(x.end),s:x.src,t:x.text}));
   if(start&&list.length&&list.filter(x=>x.a<start-5).length>list.length/2) list=list.map(x=>({...x,a:x.a+start,b:x.b+start}));
   memo=out.memo;
-  return list;
+  return list.flatMap(x=>{
+    const parts=split(x.t.replace(/\s+/g,' ').trim()), total=parts.join('').length||1;
+    let a=x.a;
+    return parts.map(t=>{const b=a+(x.b-x.a)*t.length/total, item={a,b,s:x.s,t};a=b;return item});
+  });
 }
 
 async function translate(link,start,end,label){
@@ -190,6 +209,10 @@ setInterval(()=>{
   shown=text;
   const el=document.createElement('span'); el.textContent=text;
   $('sub').replaceChildren(...(text?[el]:[]));
+  // Câu vẫn rộng hơn khung thì thu chữ cho vừa một dòng
+  $('sub').style.fontSize='';
+  const over=el.offsetWidth/($('sub').clientWidth-4);
+  if(over>1) $('sub').style.fontSize=parseFloat(getComputedStyle($('sub')).fontSize)/over+'px';
 },150);
 
 const shift=d=>{offset+=d;say(`Độ lệch phụ đề: ${offset.toFixed(1)}s`)};
