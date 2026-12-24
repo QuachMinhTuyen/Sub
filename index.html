@@ -27,7 +27,7 @@ summary{cursor:pointer;margin:4px 0 8px}
 #sub{position:absolute;bottom:9%;left:2%;right:2%;text-align:center;white-space:nowrap;pointer-events:none;color:#fff;font:600 calc(clamp(12px,3.3cqw,28px)*var(--k))/1.45 system-ui,sans-serif;text-shadow:1px 1px 2px #000}
 #sub span{background:#000a;padding:1px 6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 #wrap:fullscreen{aspect-ratio:auto;border:0}
-#wrap:fullscreen #sub{white-space:nowrap;bottom:17%}
+#wrap:fullscreen #sub{white-space:nowrap;bottom:14%}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 #list{margin-top:8px;max-height:300px;overflow:auto}
 #list button{width:100%;justify-content:flex-start;text-align:left;margin-bottom:4px;font:16px/1.4 system-ui,sans-serif}
@@ -141,7 +141,7 @@ TRƯỚC KHI TRẢ KẾT QUẢ
 - Đọc lại toàn bộ "text" như người xem Việt: sửa câu gượng, lặp chủ ngữ, sai xưng hô hay thuật ngữ không thống nhất, nhưng không đổi nội dung.
 
 THỜI GIAN
-- start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau.
+- start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau. "start" là lúc nghe thấy tiếng đầu tiên của câu; không mặc định câu đầu tiên bắt đầu ở 0:00.
 - Mỗi phụ đề là một câu trọn ý (không gộp lời của nhiều câu hay nhiều người vào một phụ đề). Mỗi phần hiển thị phải ngắn hơn 45 ký tự và trọn ý như một câu nói: diễn đạt thành các câu ngắn, chèn dấu | giữa hai câu hoặc hai vế. Ví dụ đúng: "Nhưng chờ chút đã | rốt cuộc chuyện này là sao?", "Thôi đi, thôi đi | Không lẽ mọi người…". Sai: "đoạn video tưởng chừng | nhàm chán này". Nếu chỗ định ngắt làm đứt ý thì viết lại câu, đừng cắt ngang.
 Không có lời thoại lẫn chữ quan trọng thì "subs" là mảng rỗng.
 
