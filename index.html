@@ -136,12 +136,15 @@ TRƯỚC KHI TRẢ KẾT QUẢ
 - Đọc lại toàn bộ "text" như người xem Việt: sửa câu gượng, lặp chủ ngữ, sai xưng hô hay thuật ngữ không thống nhất, nhưng không đổi nội dung.
 
 THỜI GIAN
+- start là đúng lúc nghe thấy tiếng đầu tiên, end là lúc tiếng cuối dứt. Lấy từ âm thanh, không chia đều, không ước lượng theo độ dài câu; chỗ im lặng thì không có phụ đề.
+- "src" và "text" của một phụ đề phải là cùng một đoạn thoại, không đẩy ý sang phụ đề khác.
 - start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau.
 - Mỗi phụ đề chỉ chứa MỘT câu hoặc MỘT vế trọn ý, có start/end riêng theo đúng lúc đoạn đó được nói. Không gộp hai câu, không gộp lời của hai người.
 - Mỗi phụ đề hiện trên một dòng, nên dưới 45 ký tự. Câu dài thì tách thành nhiều phụ đề tại chỗ người nói ngắt hơi hoặc hết vế, ví dụ "Nhưng chờ chút đã," rồi "rốt cuộc chuyện này là sao?".
 - Không tách giữa một cụm từ, không để từ nối (là, rằng, và, của...) trơ ở cuối phụ đề. Tiếng ngập ngừng ngắn đi cùng câu của nó.
 Không có lời thoại lẫn chữ quan trọng thì "subs" là mảng rỗng.
 
+Tiêu đề video (viết tên riêng, mã đúng từng ký tự như ở đây): ${player?.getVideoData?.().title||'không rõ'}
 Ghi chú người dùng: ${$('note').value||'không có'}
 Ghi chú từ các đoạn trước: ${memo||'chưa có'}
 Các câu ngay trước (giữ mạch và xưng hô): ${subs.slice(-15).map(x=>(x.s?x.s+' => ':'')+x.t).join(' | ')||'không có'}`;
@@ -163,8 +166,8 @@ Các câu ngay trước (giữ mạch và xưng hô): ${subs.slice(-15).map(x=>(
   return list;
 }
 
-// Đoạn đầu 5 phút để xem sớm, sau đó 10 phút để đỡ tốn lượt
-function chunkEnd(s,dur){const e=s?s+600:300;return dur-e<180?dur:e}
+// Đoạn càng ngắn Gemini canh giờ càng ít trôi, đổi lại tốn lượt gọi hơn
+function chunkEnd(s,dur){const e=s+180;return dur-e<60?dur:e}
 let calls=0;
 
 function cut(list){
@@ -184,8 +187,7 @@ function cut(list){
   out.sort((x,y)=>x.a-y.a);
   out.forEach((x,i)=>{
     const n=out[i+1], want=Math.max(x.b+.2,x.a+1,x.a+x.t.length/17);
-    x.b=n?Math.min(want,Math.max(n.a,x.a+.8)):want;
-    if(n&&n.a<x.b){n.a=x.b;n.b=Math.max(n.b,n.a+.8)}
+    x.b=n?Math.min(want,Math.max(n.a,x.a+.3)):want;
   });
   return out;
 }
@@ -243,7 +245,7 @@ $('go').onclick=async()=>{
   store('gkey',$('key').value.trim());
   $('go').disabled=true;
   try{
-    const next=id+'|'+$('note').value, ck='vs3:'+next;
+    const next=id+'|'+$('note').value, ck='vs4:'+next;
     if(next!==job||$('fresh').checked){
       say('Đang mở video...'); await load(id);
       job=next; subs=[]; memo=''; done=0; offset=+store('off:'+id)||0; rough=0;
