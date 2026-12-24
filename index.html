@@ -141,8 +141,8 @@ TRƯỚC KHI TRẢ KẾT QUẢ
 - Đọc lại toàn bộ "text" như người xem Việt: sửa câu gượng, lặp chủ ngữ, sai xưng hô hay thuật ngữ không thống nhất, nhưng không đổi nội dung.
 
 THỜI GIAN
-- start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau. "start" là lúc nghe thấy tiếng đầu tiên của câu; không mặc định câu đầu tiên bắt đầu ở 0:00.
-- Mỗi phụ đề là một câu trọn ý (không gộp lời của nhiều câu hay nhiều người vào một phụ đề). Mỗi phần hiển thị phải ngắn hơn 45 ký tự và trọn ý như một câu nói: diễn đạt thành các câu ngắn, chèn dấu | giữa hai câu hoặc hai vế. Ví dụ đúng: "Nhưng chờ chút đã | rốt cuộc chuyện này là sao?", "Thôi đi, thôi đi | Không lẽ mọi người…". Sai: "đoạn video tưởng chừng | nhàm chán này". Nếu chỗ định ngắt làm đứt ý thì viết lại câu, đừng cắt ngang.
+- start/end dạng "phút:giây.mili giây" (ví dụ "1:05.480"), tính từ đầu video gốc. "start" là đúng lúc tiếng đầu tiên vang lên, "end" là đúng lúc tiếng cuối cùng dứt. Khoảng im lặng, nhạc, tiếng game phải để trống: KHÔNG kéo end tới start của câu sau, không mặc định câu đầu ở 0:00.
+- Mỗi phụ đề là MỘT câu hoặc một vế ngắn (dưới 45 ký tự tiếng Việt) được nói liền hơi, có start và end riêng nghe từ âm thanh. Người nói ngừng từ 0,3 giây, đổi người hoặc sang câu mới thì tạo phụ đề mới. Diễn đạt ngắn gọn, không cắt ngang cụm từ, không dùng dấu |.
 Không có lời thoại lẫn chữ quan trọng thì "subs" là mảng rỗng.
 
 Ghi chú người dùng: ${$('note').value||'không có'}
@@ -172,6 +172,8 @@ let calls=0;
 
 function cut(list){
   return list.flatMap(x=>{
+    const n=Math.max((x.s||'').trim().split(/\s+/).length,(x.s||'').length/6);
+    if(x.s) x={...x,b:Math.min(x.b,x.a+1+n*.5)};
     const parts=split(x.t.replace(/\s+/g,' ').trim()), total=parts.join('').length||1;
     let a=x.a;
     return parts.map(t=>{const b=a+(x.b-x.a)*t.length/total, item={a,b,s:x.s,t:t.replace(/,$/,'')};a=b;return item});
@@ -285,7 +287,7 @@ setInterval(()=>{
   $('sub').style.fontSize='';
   const over=el.offsetWidth/($('sub').clientWidth-4);
   if(over>1) $('sub').style.fontSize=parseFloat(getComputedStyle($('sub')).fontSize)/over+'px';
-},150);
+},50);
 
 const shift=d=>{offset+=d;say(`Độ lệch phụ đề: ${offset.toFixed(1)}s`)};
 $('early').onclick=()=>shift(-.5);
