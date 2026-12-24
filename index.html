@@ -4,110 +4,166 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vietsub YouTube</title>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap&subset=vietnamese" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:#eef2f6;--fg:#14213d;--box:#fff;--line:#b8c4d4;--acc:#1d5fd1}
-@media(prefers-color-scheme:dark){:root{--bg:#101826;--fg:#e7edf7;--box:#1a2436;--line:#3a4a66;--acc:#3d7ae0}}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
-main{max-width:860px;margin:auto;padding:16px}
-input,button{font:inherit;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--box);color:var(--fg);box-sizing:border-box}
-input{width:100%;margin-bottom:8px}
-button{cursor:pointer}
-#go{background:var(--acc);color:#fff;border:0}
+:root{--bg:#1b1d2b;--box:#2a2e45;--line:#0b0c14;--fg:#f2f0e5;--acc:#ffcd4b;--k:1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:20px/1.3 VT323,monospace}
+main{max-width:760px;margin:auto;padding:10px}
+h1{font-size:30px;margin:0 0 8px;color:var(--acc);display:flex;gap:8px;align-items:center}
+input,textarea,button{font:inherit;color:var(--fg);background:var(--box);border:3px solid var(--line);border-radius:0;padding:8px;box-shadow:inset -3px -3px #0006,inset 3px 3px #fff2}
+input,textarea{width:100%;margin-bottom:6px}
+textarea{resize:vertical}
+button{display:flex;gap:6px;align-items:center;justify-content:center;min-height:48px;cursor:pointer}
+button:active{transform:translateY(2px)}
 button:disabled{opacity:.5}
-#wrap{position:relative;aspect-ratio:16/9;background:#000;margin:12px 0}
+:focus-visible{outline:3px solid var(--acc)}
+#go{width:100%;background:var(--acc);color:var(--line)}
+svg{width:20px;height:20px;fill:currentColor;shape-rendering:crispEdges;flex:none}
+summary{cursor:pointer;margin:4px 0 8px}
+#status{margin:8px 0;min-height:26px}
+#wrap{position:relative;aspect-ratio:16/9;background:#000;container-type:inline-size;border:3px solid var(--line)}
 #wrap iframe{width:100%;height:100%;border:0}
-#sub{position:absolute;bottom:12%;left:5%;right:5%;text-align:center;pointer-events:none;color:#fff;font-size:clamp(15px,3vw,30px);white-space:pre-line}
-#sub span{background:#000b;padding:2px 8px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-#wrap:fullscreen{aspect-ratio:auto}
-.row{display:flex;gap:8px;flex-wrap:wrap}
+#sub{position:absolute;bottom:9%;left:6%;right:6%;text-align:center;pointer-events:none;color:#fff;font:600 calc(clamp(12px,3.3cqw,28px)*var(--k))/1.45 system-ui,sans-serif;text-shadow:1px 1px 2px #000}
+#sub span{background:#000a;padding:1px 6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+#wrap:fullscreen{aspect-ratio:auto;border:0}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 </style>
 </head>
 <body>
 <main>
-<h1>Vietsub YouTube</h1>
-<input id="key" type="password" placeholder="Gemini API key (lấy ở aistudio.google.com)">
-<input id="url" placeholder="Dán link YouTube (video công khai)">
-<input id="note" placeholder="Ngữ cảnh thêm (không bắt buộc): game gì, ai nói, cách xưng hô...">
-<input id="model" value="gemini-3.8-flash" aria-label="Model">
-<button id="go">Tạo phụ đề</button>
+<h1><i data-i="play"></i>Vietsub YouTube</h1>
+<input id="url" placeholder="Dán link YouTube">
+<textarea id="note" rows="2" placeholder="Ngữ cảnh: thể loại, nhân vật, xưng hô..."></textarea>
+<details id="cfg"><summary>Cài đặt (API key, model)</summary>
+<input id="key" type="password" placeholder="Gemini API key">
+<input id="model" value="gemini-3.5-flash" aria-label="Model">
+</details>
+<button id="go"><i data-i="play"></i>Tạo phụ đề</button>
 <p id="status" role="status"></p>
 <div id="wrap"><div id="player"></div><div id="sub"></div></div>
 <div class="row">
-<button id="early">Sub sớm hơn 0,5s</button>
-<button id="late">Sub trễ hơn 0,5s</button>
-<button id="full">Toàn màn hình</button>
-<button id="save">Tải file .srt</button>
+<button id="small"><i data-i="minus"></i>Chữ nhỏ</button>
+<button id="big"><i data-i="plus"></i>Chữ to</button>
+<button id="full"><i data-i="full"></i>Toàn màn</button>
+<button id="early"><i data-i="left"></i>Sớm 0,5s</button>
+<button id="late"><i data-i="right"></i>Trễ 0,5s</button>
+<button id="save"><i data-i="down"></i>Tải .srt</button>
 </div>
 </main>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 const $=id=>document.getElementById(id);
-let player, subs=[], offset=0, run=0;
-try{$('key').value=localStorage.getItem('gkey')||''}catch(e){}
+const ICON={play:'M2 1h2v1h2v1h2v1h2v2H8v1H6v1H4v1H2z',minus:'M1 4h8v2H1z',plus:'M4 1h2v3h3v2H6v3H4V6H1V4h3z',
+full:'M1 1h3v1H2v2H1zM6 1h3v3H8V2H6zM1 6h1v2h2v1H1zM8 6h1v3H6V8h2z',left:'M6 1h2v8H6V8H4V6H2V4h2V2h2z',right:'M2 1h2v1h2v2h2v2H6v2H4v1H2z',down:'M4 1h2v3h2v2H6v1H4V6H2V4h2zM1 8h8v1H1z'};
+document.querySelectorAll('[data-i]').forEach(e=>e.outerHTML=`<svg viewBox="0 0 10 10" aria-hidden="true"><path d="${ICON[e.dataset.i]}"/></svg>`);
 
+let player,subs=[],offset=0,done=0,job='',memo='',size=1;
+const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}};
+$('key').value=store('gkey')||''; $('cfg').open=!$('key').value;
+const say=m=>$('status').textContent=m;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const videoId=u=>(u.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/)||[])[1];
 const toSec=t=>String(t).split(':').reduce((a,b)=>a*60+parseFloat(b),0);
-const say=m=>$('status').textContent=m;
+const resize=d=>{size=Math.min(1.8,Math.max(.6,size+d));document.documentElement.style.setProperty('--k',size);store('size',size)};
+size=+store('size')||1; resize(0);
 
 function load(id){
   return new Promise((ok,fail)=>{
-    if(!window.YT||!YT.Player) return fail(new Error('Chưa tải được trình phát YouTube, thử tải lại trang.'));
+    if(!window.YT||!YT.Player) return fail(new Error('Chưa tải được trình phát, hãy tải lại trang.'));
     if(player) player.destroy();
-    $('wrap').insertAdjacentHTML('afterbegin',$('player')?'':'<div id="player"></div>');
-    player=new YT.Player('player',{videoId:id,playerVars:{fs:0,cc_load_policy:0},
+    if(!$('player')) $('wrap').insertAdjacentHTML('afterbegin','<div id="player"></div>');
+    player=new YT.Player('player',{videoId:id,playerVars:{fs:0,playsinline:1},
       events:{onReady:()=>ok(),onError:e=>fail(new Error('Không phát được video (mã '+e.data+').'))}});
   });
 }
 
-async function translate(link,start,end,glossary){
-  const prompt=`Tạo phụ đề tiếng Việt cho đoạn video này.
-- Nghe lời thoại và xem hình để hiểu ngữ cảnh, dịch tự nhiên, xưng hô nhất quán.
-- GIỮ NGUYÊN mọi tên riêng (người, địa danh, thương hiệu, game, vật phẩm, kỹ năng), không phiên âm.
-- Mỗi câu tối đa khoảng 2 dòng, thời gian khớp lúc nói.
-- start và end dạng "phút:giây.phần_mười", tính từ đầu video gốc.
-- Không có lời thoại thì trả về mảng rỗng.
-Ghi chú của người dùng: ${$('note').value||'không có'}
-Câu trước đó (để giữ mạch dịch): ${glossary||'không có'}`;
-  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent($('model').value.trim())}:generateContent`,{
-    method:'POST',
-    headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
-    body:JSON.stringify({
-      contents:[{parts:[
-        {file_data:{file_uri:link},video_metadata:{start_offset:start+'s',end_offset:end+'s'}},
-        {text:prompt}]}],
-      generationConfig:{responseMimeType:'application/json',responseSchema:{type:'ARRAY',items:{type:'OBJECT',
-        properties:{start:{type:'STRING'},end:{type:'STRING'},text:{type:'STRING'}},required:['start','end','text']}}}
-    })
-  });
+async function ask(model,link,start,end){
+  const prompt=`Bạn là dịch giả phụ đề sang tiếng Việt. Làm phụ đề cho đúng đoạn video được gửi.
+
+NGHE VÀ CHÉP
+- "src": chép đúng nguyên văn câu gốc theo âm thanh. Dùng hình ảnh để hiểu ai đang nói và đang nói về cái gì. Không đoán hay bịa câu không nghe được, chỗ nghe không rõ ghi [không rõ].
+- Chữ trên màn hình (biển hiệu, tin nhắn, mật mã) mà quan trọng với cốt truyện: tạo phụ đề riêng, đặt trong [ ], không lặp lại nếu người nói đã đọc nó.
+
+DỊCH ("text")
+- Đúng nghĩa và đủ ý, không tóm tắt, không thêm bình luận. Hiểu cả câu và các câu xung quanh rồi mới dịch, không dịch từng chữ; thành ngữ, tiếng lóng dịch theo nghĩa.
+- Giữ bầu không khí và giọng điệu (hồi hộp, bí ẩn, hài, mỉa mai), giữ cả sự ngập ngừng hay câu bỏ lửng có chủ ý.
+- Xưng hô: theo ghi chú của người dùng; nếu không có, người kể nói với khán giả là "mình - các bạn", các nhân vật xưng theo quan hệ và giữ nhất quán.
+- GIỮ NGUYÊN tên riêng, biệt danh, tên kênh, game, vật phẩm, mật mã, chuỗi ký tự.
+- Chơi chữ hoặc câu đố phụ thuộc vào tiếng gốc: giữ nguyên từ gốc. TUYỆT ĐỐI không thêm chú thích, giải nghĩa hay ngoặc ( ) bên cạnh.
+
+ARG VÀ MINECRAFT (áp dụng khi video thuộc thể loại này)
+- ARG là trò chơi giải đố hư cấu đan vào đời thực: manh mối nằm ở tên kênh, mô tả, số, mã, biển hiệu. Chép đúng từng ký tự (M4TCHB0X khác MATCHBOX). Câu mơ hồ có chủ ý thì dịch vẫn mơ hồ, không tự giải thích hay tiết lộ trước.
+- clue = manh mối, lore = cốt truyện, cipher = mật mã, decode = giải mã, hidden message = thông điệp ẩn, unlisted video = video không công khai, rabbit hole = chuỗi manh mối.
+- Giữ tiếng Anh như cộng đồng Việt hay dùng: tên mob, block, vật phẩm (Creeper, Redstone, Obsidian, Bedrock...), Nether, End, server, seed, skin, spawn, PvP.
+- sign = bảng, chest = rương, crossbow = nỏ, bow = cung, arrow = mũi tên, axe = rìu, lava = dung nham, hotbar = thanh đồ, mine = đào, craft = chế tạo.
+- Nếu là game suy luận ẩn vai, sinh tồn, SMP hay kinh dị: xác định luật, vai, phe của chính video đó; giữ nguyên tên vai, tên phe, tên người chơi (kể cả tên trông như từ thường) và dùng thống nhất.
+
+NGỮ CẢNH VÀ BẦU KHÔNG KHÍ
+- Mỗi video khác nhau: tự nhận ra thể loại, người nói, quan hệ giữa các nhân vật từ chính video này, không áp đặt từ video khác.
+- Bầu không khí có thể đổi bất cứ lúc nào (vui sang rùng rợn, bình thường sang căng thẳng). Theo sát từng cảnh qua giọng nói, nhạc, hình ảnh và đổi văn phong đúng lúc; không làm cảnh vui thành u ám hay ngược lại, không tiết lộ trước bước ngoặt.
+- "memo": ghi chú ngắn (tối đa 120 từ) cho đoạn sau: thể loại, nhân vật và xưng hô, thuật ngữ đã chọn, diễn biến và không khí hiện tại. Cập nhật từ ghi chú cũ, giữ lại thông tin còn đúng.
+
+TRƯỚC KHI TRẢ KẾT QUẢ
+- Đọc lại toàn bộ "text" như người xem Việt: sửa câu gượng, lặp chủ ngữ, sai xưng hô hay thuật ngữ không thống nhất, nhưng không đổi nội dung.
+
+THỜI GIAN
+- start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau.
+- Mỗi phụ đề tối đa khoảng 80 ký tự và 6 giây, tách ở chỗ ngắt ý tự nhiên.
+Không có lời thoại lẫn chữ quan trọng thì "subs" là mảng rỗng.
+
+Ghi chú người dùng: ${$('note').value||'không có'}
+Ghi chú từ các đoạn trước: ${memo||'chưa có'}
+Các câu ngay trước (giữ mạch và xưng hô): ${subs.slice(-15).map(x=>x.s+' => '+x.t).join(' | ')||'không có'}`;
+  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
+    method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
+    body:JSON.stringify({contents:[{parts:[{file_data:{file_uri:link},video_metadata:{start_offset:start+'s',end_offset:end+'s'}},{text:prompt}]}],
+      generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',required:['subs','memo'],propertyOrdering:['subs','memo'],properties:{memo:{type:'STRING'},subs:{type:'ARRAY',items:{type:'OBJECT',
+      properties:{start:{type:'STRING'},end:{type:'STRING'},src:{type:'STRING'},text:{type:'STRING'}},
+      required:['start','end','src','text'],propertyOrdering:['start','end','src','text']}}}}}})});
   const data=await res.json();
   if(!res.ok) throw new Error(data.error?.message||res.status);
   const raw=data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
   if(!raw) throw new Error('Gemini không trả về nội dung.');
-  let list=JSON.parse(raw).map(s=>({a:toSec(s.start),b:toSec(s.end),t:s.text}));
-  // Nếu mốc giờ tính từ đầu đoạn thì cộng thêm vị trí của đoạn
-  if(start&&list.length&&list.every(s=>s.a<start-5)) list=list.map(s=>({a:s.a+start,b:s.b+start,t:s.t}));
+  const out=JSON.parse(raw);
+  let list=out.subs.map(x=>({a:toSec(x.start),b:toSec(x.end),s:x.src,t:x.text}));
+  if(start&&list.length&&list.every(x=>x.a<start-5)) list=list.map(x=>({...x,a:x.a+start,b:x.b+start}));
+  memo=out.memo;
   return list;
+}
+
+async function translate(link,start,end,label){
+  const models=[...new Set([$('model').value.trim(),'gemini-3.5-flash','gemini-3.8-flash'])];
+  let err;
+  for(let i=0;i<6;i++){
+    const m=models[i%models.length];
+    say(`${label}${i?` (thử lại ${i}, ${m})`:''}`);
+    try{return await ask(m,link,start,end)}catch(e){err=e;await wait(5000*(i+1))}
+  }
+  throw err;
 }
 
 $('go').onclick=async()=>{
   const id=videoId($('url').value);
-  if(!id||!$('key').value.trim()) return say('Hãy nhập API key và link YouTube hợp lệ.');
-  try{localStorage.setItem('gkey',$('key').value.trim())}catch(e){}
-  const me=++run; subs=[]; offset=0; $('go').disabled=true;
+  if(!id||!$('key').value.trim()){$('cfg').open=true;return say('Hãy nhập API key và link YouTube hợp lệ.')}
+  store('gkey',$('key').value.trim());
+  $('go').disabled=true;
   try{
-    say('Đang mở video...');
-    await load(id);
+    const next=id+'|'+$('note').value;
+    if(next!==job){
+      say('Đang mở video...'); await load(id);
+      job=next; subs=[]; memo=''; done=0; offset=0;
+    }
     let dur=0;
-    for(let i=0;i<20&&!dur;i++){dur=Math.ceil(player.getDuration());if(!dur)await new Promise(r=>setTimeout(r,300))}
-    if(!dur) throw new Error('Không lấy được độ dài video (livestream chưa hỗ trợ).');
+    for(let i=0;i<20&&!dur;i++){dur=Math.ceil(player.getDuration());if(!dur)await wait(300)}
+    if(!dur) throw new Error('Không lấy được độ dài video.');
     const STEP=300;
-    for(let s=0;s<dur&&me===run;s+=STEP){
-      say(`Đang dịch phần ${s/STEP+1}/${Math.ceil(dur/STEP)}... phần đã xong xem được ngay.`);
-      const prev=subs.slice(-8).map(x=>x.t).join(' | ');
-      subs=subs.concat(await translate('https://www.youtube.com/watch?v='+id,s,Math.min(s+STEP,dur),prev));
+    while(done<dur){
+      const list=await translate('https://www.youtube.com/watch?v='+id,done,Math.min(done+STEP,dur),`Đang dịch phần ${done/STEP+1}/${Math.ceil(dur/STEP)}...`);
+      subs=subs.concat(list); done+=STEP;
     }
     say(`Xong: ${subs.length} câu phụ đề.`);
-  }catch(e){say('Lỗi: '+e.message)}
+  }catch(e){say('Lỗi: '+e.message+' Bấm Tạo phụ đề để dịch tiếp.')}
   $('go').disabled=false;
 };
 
@@ -115,7 +171,7 @@ let shown='';
 setInterval(()=>{
   if(!player?.getCurrentTime) return;
   const t=player.getCurrentTime()-offset;
-  const text=subs.find(s=>t>=s.a&&t<=s.b)?.t||'';
+  const text=subs.find(x=>t>=x.a&&t<=x.b)?.t||'';
   if(text===shown) return;
   shown=text;
   const el=document.createElement('span'); el.textContent=text;
@@ -125,13 +181,14 @@ setInterval(()=>{
 const shift=d=>{offset+=d;say(`Độ lệch phụ đề: ${offset.toFixed(1)}s`)};
 $('early').onclick=()=>shift(-.5);
 $('late').onclick=()=>shift(.5);
-$('full').onclick=()=>$('wrap').requestFullscreen?.();
+$('small').onclick=()=>resize(-.1);
+$('big').onclick=()=>resize(.1);
+$('full').onclick=async()=>{try{await $('wrap').requestFullscreen();await screen.orientation.lock('landscape')}catch(e){}};
 $('save').onclick=()=>{
   if(!subs.length) return say('Chưa có phụ đề để tải.');
   const f=s=>new Date(Math.max(0,s+offset)*1000).toISOString().slice(11,23).replace('.',',');
-  const srt=subs.map((s,i)=>`${i+1}\n${f(s.a)} --> ${f(s.b)}\n${s.t}\n`).join('\n');
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([srt],{type:'text/plain'}));
+  a.href=URL.createObjectURL(new Blob([subs.map((x,i)=>`${i+1}\n${f(x.a)} --> ${f(x.b)}\n${x.t}\n`).join('\n')],{type:'text/plain'}));
   a.download='vietsub.srt'; a.click();
 };
 </script>
