@@ -28,6 +28,8 @@ summary{cursor:pointer;margin:4px 0 8px}
 #sub span{background:#000a;padding:1px 6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 #wrap:fullscreen{aspect-ratio:auto;border:0}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+#list{margin-top:8px;max-height:300px;overflow:auto}
+#list button{width:100%;justify-content:flex-start;text-align:left;margin-bottom:4px;font:16px/1.4 system-ui,sans-serif}
 </style>
 </head>
 <body>
@@ -50,6 +52,7 @@ summary{cursor:pointer;margin:4px 0 8px}
 <button id="late"><i data-i="right"></i>Trễ 0,5s</button>
 <button id="save"><i data-i="down"></i>Tải .srt</button>
 </div>
+<div id="list"></div>
 </main>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
@@ -64,7 +67,9 @@ $('key').value=store('gkey')||''; $('cfg').open=!$('key').value;
 const say=m=>$('status').textContent=m;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const videoId=u=>(u.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/)||[])[1];
-const toSec=t=>String(t).split(':').reduce((a,b)=>a*60+parseFloat(b),0);
+const toSec=t=>{let p=String(t).trim().replace(',','.').split(':');
+  if(p.length>1&&/^\d{3}$/.test(p[p.length-1])){const ms=p.pop();p[p.length-1]+='.'+ms}
+  return p.reduce((a,b)=>a*60+parseFloat(b),0)};
 const resize=d=>{size=Math.min(1.8,Math.max(.6,size+d));document.documentElement.style.setProperty('--k',size);store('size',size)};
 size=+store('size')||1; resize(0);
 
@@ -127,7 +132,7 @@ Các câu ngay trước (giữ mạch và xưng hô): ${subs.slice(-15).map(x=>x
   if(!raw) throw new Error('Gemini không trả về nội dung.');
   const out=JSON.parse(raw);
   let list=out.subs.map(x=>({a:toSec(x.start),b:toSec(x.end),s:x.src,t:x.text}));
-  if(start&&list.length&&list.every(x=>x.a<start-5)) list=list.map(x=>({...x,a:x.a+start,b:x.b+start}));
+  if(start&&list.length&&list.filter(x=>x.a<start-5).length>list.length/2) list=list.map(x=>({...x,a:x.a+start,b:x.b+start}));
   memo=out.memo;
   return list;
 }
@@ -152,7 +157,7 @@ $('go').onclick=async()=>{
     const next=id+'|'+$('note').value;
     if(next!==job){
       say('Đang mở video...'); await load(id);
-      job=next; subs=[]; memo=''; done=0; offset=0;
+      job=next; subs=[]; $('list').replaceChildren(); memo=''; done=0; offset=0;
     }
     let dur=0;
     for(let i=0;i<20&&!dur;i++){dur=Math.ceil(player.getDuration());if(!dur)await wait(300)}
@@ -160,12 +165,21 @@ $('go').onclick=async()=>{
     const STEP=300;
     while(done<dur){
       const list=await translate('https://www.youtube.com/watch?v='+id,done,Math.min(done+STEP,dur),`Đang dịch phần ${done/STEP+1}/${Math.ceil(dur/STEP)}...`);
-      subs=subs.concat(list); done+=STEP;
+      subs=subs.concat(list); done+=STEP; showList();
     }
     say(`Xong: ${subs.length} câu phụ đề.`);
   }catch(e){say('Lỗi: '+e.message+' Bấm Tạo phụ đề để dịch tiếp.')}
   $('go').disabled=false;
 };
+
+function showList(){
+  $('list').replaceChildren(...subs.map(x=>{
+    const b=document.createElement('button');
+    b.textContent=`${Math.floor(x.a/60)}:${String(Math.floor(x.a%60)).padStart(2,'0')}  ${x.t}`;
+    b.onclick=()=>{player.seekTo(x.a+offset,true);player.playVideo()};
+    return b;
+  }));
+}
 
 let shown='';
 setInterval(()=>{
