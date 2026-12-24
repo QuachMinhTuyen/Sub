@@ -143,6 +143,7 @@ THỜI GIAN
 - start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau.
 - Mỗi phụ đề chỉ chứa MỘT câu hoặc MỘT vế trọn ý, có start/end riêng theo đúng lúc đoạn đó được nói. Không gộp hai câu, không gộp lời của hai người.
 - Mỗi phụ đề hiện trên một dòng, nên dưới 45 ký tự. Câu dài thì tách thành nhiều phụ đề tại chỗ người nói ngắt hơi hoặc hết vế, ví dụ "Nhưng chờ chút đã," rồi "rốt cuộc chuyện này là sao?".
+- Tách theo âm thanh: chỗ người nói ngừng, nhấn, đổi giọng, đổi người nói hay chuyển cảnh. Câu hé lộ, hù doạ hoặc bước ngoặt để riêng một phụ đề, hiện đúng lúc được nói, không hiện sớm cùng câu dẫn.
 - Không tách giữa một cụm từ, không để từ nối (là, rằng, và, của...) trơ ở cuối phụ đề. Tiếng ngập ngừng ngắn đi cùng câu của nó.
 Không có lời thoại lẫn chữ quan trọng thì "subs" là mảng rỗng.
 
@@ -152,24 +153,26 @@ Ghi chú từ các đoạn trước: ${memo||'chưa có'}
 Các câu ngay trước (giữ mạch và xưng hô): ${subs.slice(-15).map(x=>(x.s?x.s+' => ':'')+x.t).join(' | ')||'không có'}`;
   calls++;
   const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
-    method:'POST',signal:AbortSignal.timeout(240000),headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
+    method:'POST',signal:AbortSignal.timeout(600000),headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
     body:JSON.stringify({contents:[{parts:[{file_data:{file_uri:link},video_metadata:{start_offset:start+'s',end_offset:end+'s'}},{text:prompt}]}],
-      generationConfig:{...(/^gemini-3/.test(model)&&{thinkingConfig:{thinkingLevel:'low'}}),responseMimeType:'application/json',responseSchema:{type:'OBJECT',required:['subs','memo'],propertyOrdering:['subs','memo'],properties:{memo:{type:'STRING'},subs:{type:'ARRAY',items:{type:'OBJECT',
+      generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',required:['subs','memo'],propertyOrdering:['subs','memo'],properties:{memo:{type:'STRING'},subs:{type:'ARRAY',items:{type:'OBJECT',
       properties:{start:{type:'STRING'},end:{type:'STRING'},src:{type:'STRING'},text:{type:'STRING'}},
       required:['start','end','src','text'],propertyOrdering:['start','end','src','text']}}}}}})});
   const data=await res.json();
   if(!res.ok) throw Object.assign(new Error(data.error?.message||res.status),{status:res.status,data});
+  if(data.candidates?.[0]?.finishReason==='MAX_TOKENS') throw new Error('Gemini trả về bị cắt giữa chừng.');
   const raw=data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
   if(!raw) throw new Error('Gemini không trả về nội dung.');
   const out=JSON.parse(raw);
   let list=out.subs.map(x=>({a:toSec(x.start),b:toSec(x.end),s:x.src,t:x.text}));
   if(start&&list.length&&list.filter(x=>x.a<start-5).length>list.length/2) list=list.map(x=>({...x,a:x.a+start,b:x.b+start}));
+  list=list.filter(x=>x.t&&x.a>=0&&x.a<end+5).map(x=>({...x,b:x.b>x.a?x.b:x.a+2}));
   memo=out.memo;
   return list;
 }
 
-// Đoạn đầu 3 phút để xem sớm, sau đó 8 phút để đỡ tốn lượt
-function chunkEnd(s,dur){const e=s?s+480:180;return dur-e<180?dur:e}
+// Đoạn đầu 5 phút để xem sớm, sau đó 10 phút để đỡ tốn lượt
+function chunkEnd(s,dur){const e=s?s+600:300;return dur-e<180?dur:e}
 let calls=0;
 
 function cut(list){
@@ -213,7 +216,7 @@ ${JSON.stringify(list.map((x,i)=>({i,src:x.s,text:x.t})))}`;
   for(const m of [...new Set([good||$('model').value.trim(),'gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite'])]) try{
     calls++;
   const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{
-      method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
+      method:'POST',signal:AbortSignal.timeout(300000),headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
       body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',
         responseSchema:{type:'ARRAY',items:{type:'OBJECT',required:['i','text'],properties:{i:{type:'INTEGER'},text:{type:'STRING'}}}}}})});
     if(!res.ok) throw new Error(res.status);
@@ -225,7 +228,7 @@ ${JSON.stringify(list.map((x,i)=>({i,src:x.s,text:x.t})))}`;
 }
 
 let good='';
-const why=e=>({429:'hết lượt hoặc gọi quá nhanh',503:'máy chủ đang quá tải',500:'máy chủ lỗi',404:'không có model này'})[e.status]||(e.name==='TimeoutError'?'quá 4 phút không phản hồi':'phản hồi lỗi');
+const why=e=>({429:'hết lượt hoặc gọi quá nhanh',503:'máy chủ đang quá tải',500:'máy chủ lỗi',404:'không có model này'})[e.status]||(e.name==='TimeoutError'?'quá 10 phút không phản hồi':'phản hồi lỗi');
 async function translate(link,start,end,label){
   const models=[...new Set([good,$('model').value.trim(),'gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite'].filter(Boolean))];
   let err;
@@ -253,7 +256,7 @@ $('go').onclick=async()=>{
   store('gkey',$('key').value.trim());
   $('go').disabled=true; good='';
   try{
-    const next=id+'|'+$('note').value, ck='vs4:'+next;
+    const next=id+'|'+$('note').value, ck='vs5:'+next;
     if(next!==job||$('fresh').checked){
       say('Đang mở video...'); await load(id);
       job=next; subs=[]; memo=''; done=0; offset=+store('off:'+id)||0; rough=0;
