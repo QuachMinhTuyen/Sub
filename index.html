@@ -24,9 +24,10 @@ summary{cursor:pointer;margin:4px 0 8px}
 #status{margin:8px 0;min-height:26px}
 #wrap{position:relative;aspect-ratio:16/9;background:#000;container-type:inline-size;border:3px solid var(--line)}
 #wrap iframe{width:100%;height:100%;border:0}
-#sub{position:absolute;bottom:9%;left:2%;right:2%;text-align:center;white-space:nowrap;pointer-events:none;color:#fff;font:600 calc(clamp(12px,3.3cqw,28px)*var(--k))/1.45 system-ui,sans-serif;text-shadow:1px 1px 2px #000}
+#sub{position:absolute;bottom:9%;left:2%;right:2%;text-align:center;pointer-events:none;color:#fff;font:600 calc(clamp(12px,3.3cqw,28px)*var(--k))/1.45 system-ui,sans-serif;text-shadow:1px 1px 2px #000}
 #sub span{background:#000a;padding:1px 6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 #wrap:fullscreen{aspect-ratio:auto;border:0}
+#wrap:fullscreen #sub{white-space:nowrap;bottom:17%}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 #list{margin-top:8px;max-height:300px;overflow:auto}
 #list button{width:100%;justify-content:flex-start;text-align:left;margin-bottom:4px;font:16px/1.4 system-ui,sans-serif}
@@ -85,19 +86,20 @@ function load(id){
   });
 }
 
-// Tách câu dài tại dấu câu hoặc trước liên từ, không cắt giữa cụm từ
-function split(t,max=42){
-  if(t.length<=max) return [t];
+// AI đặt dấu | ở chỗ ngắt ý; đoạn còn quá dài chỉ cắt tại dấu câu hoặc liên từ
+const MAX=60;
+function split(t){
+  if(t.includes('|')) return t.split('|').map(x=>x.trim()).filter(Boolean).flatMap(split);
+  if(t.length<=MAX+8) return [t];
   let best=0,score=1e9;
   for(let i=t.indexOf(' ');i>0;i=t.indexOf(' ',i+1)){
-    if(i<10||t.length-i<10) continue;
+    if(i<18||t.length-i<18) continue;
     const punct=/[,.;:!?…]$/.test(t.slice(0,i));
-    const link=/^ (và|nhưng|rằng|vì|để|khi|mà|nên|hoặc|nếu|thì|trong khi|sau khi|trước khi|cho đến) /i.test(t.slice(i));
-    const s=Math.abs(i-t.length/2)+(punct?0:link?8:1000);
+    const link=/^ (và|nhưng|vì|nên|hoặc|nếu|rằng|trong khi|sau khi|trước khi) /i.test(t.slice(i));
+    const s=Math.abs(i-t.length/2)+(punct?0:link?15:1000);
     if(s<score){score=s;best=i}
   }
-  if(!best||(score>=900&&t.length<=60)) return [t];
-  return [...split(t.slice(0,best),max),...split(t.slice(best+1),max)];
+  return score<900?[...split(t.slice(0,best)),...split(t.slice(best+1))]:[t];
 }
 
 async function ask(model,link,start,end){
@@ -131,7 +133,7 @@ TRƯỚC KHI TRẢ KẾT QUẢ
 
 THỜI GIAN
 - start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau.
-- Mỗi phụ đề là một câu hoặc một mệnh đề trọn ý (tối đa khoảng 100 ký tự), chưa cần cắt ngắn. Chỉ tách ở ranh giới ý.
+- Mỗi phụ đề là một câu trọn ý (tối đa khoảng 120 ký tự). Nếu câu dài hơn 60 ký tự, chèn dấu | trong "text" tại chỗ người Việt sẽ ngắt hơi, mỗi phần 25–60 ký tự và đọc riêng vẫn trọn cụm ý. Không đặt | giữa một cụm (ví dụ "tưởng chừng | nhàm chán", "tôi khẳng định | rằng" là sai).
 Không có lời thoại lẫn chữ quan trọng thì "subs" là mảng rỗng.
 
 Ghi chú người dùng: ${$('note').value||'không có'}
@@ -160,11 +162,18 @@ function chunkEnd(s,dur){const e=s?s+600:300;return dur-e<180?dur:e}
 let calls=0;
 
 function cut(list){
-  return list.flatMap(x=>{
+  const out=[];
+  for(const x of list){
     const parts=split(x.t.replace(/\s+/g,' ').trim()), total=parts.join('').length||1;
     let a=x.a;
-    return parts.map(t=>{const b=a+(x.b-x.a)*t.length/total, item={a,b,s:x.s,t};a=b;return item});
-  });
+    for(const t of parts){
+      const b=a+(x.b-x.a)*t.length/total, p=out[out.length-1];
+      if(p&&!/[.!?…\]]$/.test(p.t)&&t[0]!=='['&&a-p.b<.5&&b-p.a<=7&&p.t.length+t.length<MAX){p.t+=' '+t;p.b=b}
+      else out.push({a,b,s:x.s,t});
+      a=b;
+    }
+  }
+  return out;
 }
 
 // Lượt 2: biên tập lại cho mượt, chỉ gửi chữ. Lỗi thì giữ bản nháp.
@@ -180,6 +189,7 @@ Viết lại "text" để người Việt đọc thấy tự nhiên như ngườ
 Ghi chú người dùng: ${$('note').value||'không có'}
 Ngữ cảnh video: ${memo}
 Vài dòng trước: ${subs.slice(-8).map(x=>x.t).join(' / ')||'không có'}
+Nếu câu dài hơn 60 ký tự, chèn dấu | trong "text" tại chỗ người Việt sẽ ngắt hơi, mỗi phần 25–60 ký tự và đọc riêng vẫn trọn cụm ý. Không đặt | giữa một cụm (ví dụ "tưởng chừng | nhàm chán", "tôi khẳng định | rằng" là sai).
 Trả về đủ mọi "i".
 ${JSON.stringify(list.map((x,i)=>({i,src:x.s,text:x.t})))}`;
   try{
@@ -216,7 +226,7 @@ $('go').onclick=async()=>{
   store('gkey',$('key').value.trim());
   $('go').disabled=true;
   try{
-    const next=id+'|'+$('note').value, ck='vs:'+next;
+    const next=id+'|'+$('note').value, ck='vs2:'+next;
     if(next!==job||$('fresh').checked){
       say('Đang mở video...'); await load(id);
       job=next; subs=[]; memo=''; done=0; offset=0; rough=0;
@@ -235,8 +245,13 @@ $('go').onclick=async()=>{
       for(;done<dur;part++){
         const end=chunkEnd(done,dur);
         let list=await translate('https://www.youtube.com/watch?v='+id,done,end,`Đang dịch phần ${part}/${total}...`);
-        if($('edit').checked){say(`Đang biên tập phần ${part}/${total}...`);list=await polish(list)}
-        subs=subs.concat(cut(list)).sort((x,y)=>x.a-y.a); done=end;
+        const before=subs, add=l=>before.concat(cut(l)).sort((x,y)=>x.a-y.a);
+        if($('edit').checked){
+          subs=add(list); showList();
+          say(`Đã có bản nháp đến phút ${Math.ceil(end/60)}, đang biên tập phần ${part}/${total}...`);
+          list=await polish(list);
+        }
+        subs=add(list); done=end;
         store(ck,JSON.stringify({subs,memo,done,rough})); showList();
       }
     }finally{lock?.release()}
@@ -265,7 +280,7 @@ setInterval(()=>{
   $('sub').replaceChildren(...(text?[el]:[]));
   // Câu vẫn rộng hơn khung thì thu chữ cho vừa một dòng
   $('sub').style.fontSize='';
-  const over=el.offsetWidth/($('sub').clientWidth-4);
+  const over=document.fullscreenElement?el.offsetWidth/($('sub').clientWidth-4):0;
   if(over>1) $('sub').style.fontSize=parseFloat(getComputedStyle($('sub')).fontSize)/over+'px';
 },150);
 
@@ -274,6 +289,7 @@ $('early').onclick=()=>shift(-.5);
 $('late').onclick=()=>shift(.5);
 $('small').onclick=()=>resize(-.1);
 $('big').onclick=()=>resize(.1);
+document.addEventListener('fullscreenchange',()=>shown=null);
 $('full').onclick=async()=>{try{await $('wrap').requestFullscreen();await screen.orientation.lock('landscape')}catch(e){}};
 $('save').onclick=()=>{
   if(!subs.length) return say('Chưa có phụ đề để tải.');
