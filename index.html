@@ -24,10 +24,10 @@ summary{cursor:pointer;margin:4px 0 8px}
 #status{margin:8px 0;min-height:26px}
 #wrap{position:relative;aspect-ratio:16/9;background:#000;container-type:inline-size;border:3px solid var(--line)}
 #wrap iframe{width:100%;height:100%;border:0}
-#sub{white-space:nowrap;position:absolute;bottom:9%;left:2%;right:2%;text-align:center;pointer-events:none;color:#fff;font:600 calc(clamp(12px,3.3cqw,28px)*var(--k))/1.45 system-ui,sans-serif;text-shadow:1px 1px 2px #000}
+#sub{position:absolute;bottom:9%;left:2%;right:2%;text-align:center;white-space:nowrap;pointer-events:none;color:#fff;font:600 calc(clamp(12px,3.3cqw,28px)*var(--k))/1.45 system-ui,sans-serif;text-shadow:1px 1px 2px #000}
 #sub span{background:#000a;padding:1px 6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 #wrap:fullscreen{aspect-ratio:auto;border:0}
-#wrap:fullscreen #sub{bottom:17%}
+#wrap:fullscreen #sub{white-space:nowrap;bottom:17%}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 #list{margin-top:8px;max-height:300px;overflow:auto}
 #list button{width:100%;justify-content:flex-start;text-align:left;margin-bottom:4px;font:16px/1.4 system-ui,sans-serif}
@@ -38,13 +38,16 @@ summary{cursor:pointer;margin:4px 0 8px}
 <h1><i data-i="play"></i>Vietsub YouTube</h1>
 <input id="url" placeholder="Dán link YouTube">
 <textarea id="note" rows="2" placeholder="Ngữ cảnh: thể loại, nhân vật, xưng hô..."></textarea>
-<details><summary>Cho sub khớp tiếng: dán bản chép lời (nên dùng)</summary>
-<textarea id="srt" rows="5" placeholder="Trên YouTube: mở mô tả video, chọn Hiện bản chép lời, sao chép rồi dán vào đây. Cũng nhận nội dung file .srt / .vtt. Để trống thì Gemini tự nghe và canh giờ."></textarea>
-</details>
 <details id="cfg"><summary>Cài đặt (API key, model)</summary>
 <input id="key" type="password" placeholder="Gemini API key">
-<select id="model" aria-label="Model"><option value="gemini-3.8-flash">3.8 Flash: mới, nên dùng</option><option value="gemini-3.7-flash">3.7 Flash</option><option value="gemini-3.6-flash">3.6 Flash</option><option value="gemini-3.5-flash">3.5 Flash</option><option value="gemini-3.5-flash-lite">3.5 Flash-Lite: nhanh, dịch đơn giản hơn</option><option value="gemini-3.1-flash-lite">3.1 Flash-Lite: nhẹ nhất</option></select>
-<label><input id="edit" type="checkbox" style="width:auto"> Biên tập thêm một lượt (chậm hơn, gấp đôi lượt gọi)</label><br>
+<select id="model" aria-label="Model">
+<option value="gemini-3.5-flash">Gemini 3.5 Flash (bạn đã chạy được)</option>
+<option value="gemini-3.8-flash">Gemini 3.8 Flash (mới, hay quá tải)</option>
+<option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
+<option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (nhẹ, dịch kém hơn)</option>
+<option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (cần trả phí)</option>
+</select>
+<label><input id="edit" type="checkbox" checked style="width:auto"> Biên tập cho mượt (gấp đôi lượt gọi)</label><br>
 <label><input id="fresh" type="checkbox" style="width:auto"> Dịch lại từ đầu, bỏ bản đã lưu</label>
 </details>
 <button id="go"><i data-i="play"></i>Tạo phụ đề</button>
@@ -69,9 +72,8 @@ document.querySelectorAll('[data-i]').forEach(e=>e.outerHTML=`<svg viewBox="0 0 
 
 let player,subs=[],offset=0,done=0,job='',memo='',size=1,rough=0;
 const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}};
-$('key').value=store('gkey')||''; $('cfg').open=!$('key').value;
-$('model').value=store('model')||'gemini-3.8-flash'; if(!$('model').value) $('model').selectedIndex=0;
-$('model').onchange=()=>store('model',$('model').value);
+$('key').value=store('gkey')||''; $('model').value=store('model')||'gemini-3.5-flash';
+$('model').onchange=()=>store('model',$('model').value); $('cfg').open=!$('key').value;
 const say=m=>$('status').textContent=m;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const videoId=u=>(u.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/)||[])[1];
@@ -91,22 +93,22 @@ function load(id){
   });
 }
 
-// Tách theo dấu |, rồi theo câu; câu còn dài chỉ tách ở dấu phẩy hoặc liên từ
+// Tách theo câu thoại, dấu | của AI và dấu phẩy ngắt ý. Không gộp các câu lại.
 const MAX=45;
 function split(t){
-  if(t.includes('|')) return t.split('|').map(x=>x.trim()).filter(Boolean).flatMap(split);
-  const sent=t.split(/(?<=[.!?…])\s+(?=[\p{Lu}\["“])/u);
-  if(sent.length>1&&t.length>24) return sent.flatMap(split);
-  if(t.length<=MAX) return [t];
-  let best=0,score=1e9;
-  for(let i=t.indexOf(' ');i>0;i=t.indexOf(' ',i+1)){
-    if(i<12||t.length-i<12) continue;
-    const punct=/[,.;:!?…]$/.test(t.slice(0,i));
-    const link=/^ (và|nhưng|vì|nên|hoặc|nếu|rằng|để|còn|rốt cuộc|trong khi|sau khi|trước khi) /i.test(t.slice(i));
-    const s=Math.abs(i-t.length/2)+(punct?0:link?15:1000);
-    if(s<score){score=s;best=i}
-  }
-  return score<900?[...split(t.slice(0,best)),...split(t.slice(best+1))]:[t];
+  return t.split(/\s*\|\s*|(?<=[.!?…])\s+(?=\S)/).filter(Boolean).flatMap(commas).flatMap(p=>{
+    if(p.length<=MAX+20) return [p];
+    const cuts=[...p.matchAll(/ (?=(và|nhưng|vì|nên|hoặc|nếu|trong khi|sau khi|trước khi) )/gi)].map(m=>m.index).filter(i=>i>=18&&p.length-i>=18);
+    if(!cuts.length) return [p];
+    const i=cuts.sort((x,y)=>Math.abs(x-p.length/2)-Math.abs(y-p.length/2))[0];
+    return [...split(p.slice(0,i)),...split(p.slice(i+1))];
+  });
+}
+
+function commas(t){
+  for(let i=t.indexOf(', ');i>0;i=t.indexOf(', ',i+1))
+    if(i>=12&&t.length-i-2>=12) return [t.slice(0,i),...commas(t.slice(i+2))];
+  return [t];
 }
 
 async function ask(model,link,start,end){
@@ -120,17 +122,15 @@ DỊCH ("text")
 - Đúng nghĩa và đủ ý, không tóm tắt, không thêm bình luận. Hiểu cả câu và các câu xung quanh rồi mới dịch, không dịch từng chữ; thành ngữ, tiếng lóng dịch theo nghĩa.
 - Giữ bầu không khí và giọng điệu (hồi hộp, bí ẩn, hài, mỉa mai), giữ cả sự ngập ngừng hay câu bỏ lửng có chủ ý.
 - Xưng hô: theo ghi chú người dùng nếu có. Nếu không, người kể mặc định xưng "tôi - các bạn"; dùng "mình" khi giọng thân mật, vui, tâm sự. Nhân vật xưng theo quan hệ và tình huống (tôi/cậu, mình/bạn, tao/mày chỉ khi bản gốc thật sự gay gắt). Không đổi qua lại vô cớ, không gượng hay thô. Tiếng Việt cho phép thì lược bớt chủ ngữ lặp.
-- GIỮ NGUYÊN tên người, biệt danh, tên nhân vật, tên kênh, tên game, mật mã, chuỗi ký tự.
-- Mọi từ tiếng Anh khác đều dịch sang tiếng Việt đúng ngữ cảnh, câu phải mượt. Chỉ giữ tiếng Anh khi người Việt trong lĩnh vực đó quen nói vậy và nghe hay hơn (ví dụ video, online; với game là gameplay, hotbar, server, skin).
+- GIỮ NGUYÊN tên riêng, biệt danh, tên kênh, game, vật phẩm, mật mã, chuỗi ký tự.
 - Chơi chữ hoặc câu đố phụ thuộc vào tiếng gốc: giữ nguyên từ gốc. TUYỆT ĐỐI không thêm chú thích, giải nghĩa hay ngoặc ( ) bên cạnh.
 
-THEO THỂ LOẠI (tự nhận ra từ video, chỉ áp dụng mục phù hợp)
-- Phần lớn video là Minecraft ARG: người kể dẫn dắt như kể chuyện điều tra, hồi hộp đúng lúc; áp dụng cả hai mục Game và Giải đố bên dưới. Video thể loại khác thì dịch theo đúng thể loại của nó.
-- Vlog, trò chuyện, phỏng vấn, podcast: văn nói tự nhiên như người Việt trò chuyện; bỏ tiếng đệm vô nghĩa.
-- Hướng dẫn, giáo dục, công nghệ, khoa học, tin tức: rõ ràng, chính xác; giữ đúng số liệu, đơn vị, tên sản phẩm; dùng thuật ngữ tiếng Việt chuẩn của lĩnh vực.
-- Phim, truyện, hoạt hình, hài: lời thoại đúng tính cách từng nhân vật, câu đùa phải hiểu được.
-- Game: dùng cách nói của người chơi Việt game đó; giữ nguyên tên vai, phe, người chơi. Riêng Minecraft: sign = bảng, chest = rương, crossbow = nỏ, axe = rìu, lava = dung nham, craft = chế tạo.
-- Giải đố, ARG: chép mã và manh mối đúng từng ký tự; câu mơ hồ có chủ ý thì giữ mơ hồ, không giải thích hay tiết lộ trước. clue = manh mối, lore = cốt truyện, cipher = mật mã, decode = giải mã.
+ARG VÀ MINECRAFT (áp dụng khi video thuộc thể loại này)
+- ARG là trò chơi giải đố hư cấu đan vào đời thực: manh mối nằm ở tên kênh, mô tả, số, mã, biển hiệu. Chép đúng từng ký tự (M4TCHB0X khác MATCHBOX). Câu mơ hồ có chủ ý thì dịch vẫn mơ hồ, không tự giải thích hay tiết lộ trước.
+- clue = manh mối, lore = cốt truyện, cipher = mật mã, decode = giải mã, hidden message = thông điệp ẩn, unlisted video = video không công khai, rabbit hole = chuỗi manh mối.
+- Dịch hết tiếng Anh sang tiếng Việt theo ngữ cảnh. Chỉ giữ tiếng Anh khi người chơi Việt quen dùng hơn (video, gameplay, hotbar, server, skin, PvP, lore, tên mob và block) cùng tên riêng, tên người chơi, tên vai, mật mã.
+- sign = bảng, chest = rương, crossbow = nỏ, bow = cung, arrow = mũi tên, axe = rìu, lava = dung nham, hotbar = thanh đồ, mine = đào, craft = chế tạo.
+- Nếu là game suy luận ẩn vai, sinh tồn, SMP hay kinh dị: xác định luật, vai, phe của chính video đó; giữ nguyên tên vai, tên phe, tên người chơi (kể cả tên trông như từ thường) và dùng thống nhất.
 
 NGỮ CẢNH VÀ BẦU KHÔNG KHÍ
 - Mỗi video khác nhau: tự nhận ra thể loại, người nói, quan hệ giữa các nhân vật từ chính video này, không áp đặt từ video khác.
@@ -141,92 +141,27 @@ TRƯỚC KHI TRẢ KẾT QUẢ
 - Đọc lại toàn bộ "text" như người xem Việt: sửa câu gượng, lặp chủ ngữ, sai xưng hô hay thuật ngữ không thống nhất, nhưng không đổi nội dung.
 
 THỜI GIAN
-- start là đúng lúc nghe thấy tiếng đầu tiên, end là lúc tiếng cuối dứt. Lấy từ âm thanh, không chia đều, không ước lượng theo độ dài câu; chỗ im lặng thì không có phụ đề.
-- "src" và "text" của một phụ đề phải là cùng một đoạn thoại, không đẩy ý sang phụ đề khác.
 - start/end dạng "phút:giây.phần_mười", tính từ đầu video gốc, khớp lúc bắt đầu và kết thúc nói, không chồng lên nhau.
-- Mỗi phụ đề chỉ chứa MỘT câu hoặc MỘT vế trọn ý, có start/end riêng theo đúng lúc đoạn đó được nói. Không gộp hai câu, không gộp lời của hai người.
-- Mỗi phụ đề hiện trên một dòng, nên dưới 45 ký tự. Câu dài thì tách thành nhiều phụ đề tại chỗ người nói ngắt hơi hoặc hết vế, ví dụ "Nhưng chờ chút đã," rồi "rốt cuộc chuyện này là sao?".
-- Tách theo âm thanh: chỗ người nói ngừng, nhấn, đổi giọng, đổi người nói hay chuyển cảnh. Câu hé lộ, hù doạ hoặc bước ngoặt để riêng một phụ đề, hiện đúng lúc được nói, không hiện sớm cùng câu dẫn.
-- Không tách giữa một cụm từ, không để từ nối (là, rằng, và, của...) trơ ở cuối phụ đề. Tiếng ngập ngừng ngắn đi cùng câu của nó.
+- Mỗi phụ đề là một câu trọn ý (không gộp lời của nhiều câu hay nhiều người vào một phụ đề). Mỗi phần hiển thị phải ngắn hơn 45 ký tự và trọn ý như một câu nói: diễn đạt thành các câu ngắn, chèn dấu | giữa hai câu hoặc hai vế. Ví dụ đúng: "Nhưng chờ chút đã | rốt cuộc chuyện này là sao?", "Thôi đi, thôi đi | Không lẽ mọi người…". Sai: "đoạn video tưởng chừng | nhàm chán này". Nếu chỗ định ngắt làm đứt ý thì viết lại câu, đừng cắt ngang.
 Không có lời thoại lẫn chữ quan trọng thì "subs" là mảng rỗng.
 
-Tiêu đề video (viết tên riêng, mã đúng từng ký tự như ở đây): ${player?.getVideoData?.().title||'không rõ'}
 Ghi chú người dùng: ${$('note').value||'không có'}
 Ghi chú từ các đoạn trước: ${memo||'chưa có'}
-Các câu ngay trước (giữ mạch và xưng hô): ${subs.slice(-15).map(x=>(x.s?x.s+' => ':'')+x.t).join(' | ')||'không có'}`;
+Các câu ngay trước (giữ mạch và xưng hô): ${subs.slice(-15).map(x=>x.s+' => '+x.t).join(' | ')||'không có'}`;
   calls++;
   const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
-    method:'POST',signal:AbortSignal.timeout(600000),headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
+    method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
     body:JSON.stringify({contents:[{parts:[{file_data:{file_uri:link},video_metadata:{start_offset:start+'s',end_offset:end+'s'}},{text:prompt}]}],
-      generationConfig:{...(/^gemini-3/.test(model)&&{thinkingConfig:{thinkingLevel:'low'}}),responseMimeType:'application/json',responseSchema:{type:'OBJECT',required:['subs','memo'],propertyOrdering:['subs','memo'],properties:{memo:{type:'STRING'},subs:{type:'ARRAY',items:{type:'OBJECT',
+      generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',required:['subs','memo'],propertyOrdering:['subs','memo'],properties:{memo:{type:'STRING'},subs:{type:'ARRAY',items:{type:'OBJECT',
       properties:{start:{type:'STRING'},end:{type:'STRING'},src:{type:'STRING'},text:{type:'STRING'}},
       required:['start','end','src','text'],propertyOrdering:['start','end','src','text']}}}}}})});
   const data=await res.json();
   if(!res.ok) throw Object.assign(new Error(data.error?.message||res.status),{status:res.status,data});
-  if(data.candidates?.[0]?.finishReason==='MAX_TOKENS') throw new Error('Gemini trả về bị cắt giữa chừng.');
   const raw=data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
   if(!raw) throw new Error('Gemini không trả về nội dung.');
   const out=JSON.parse(raw);
   let list=out.subs.map(x=>({a:toSec(x.start),b:toSec(x.end),s:x.src,t:x.text}));
   if(start&&list.length&&list.filter(x=>x.a<start-5).length>list.length/2) list=list.map(x=>({...x,a:x.a+start,b:x.b+start}));
-  list=list.filter(x=>x.t&&x.a>=0&&x.a<end+5).map(x=>({...x,b:x.b>x.a?x.b:x.a+2}));
-  memo=out.memo;
-  return list;
-}
-
-// Đọc bản chép lời YouTube hoặc .srt/.vtt: giờ lấy nguyên từ đây, không để AI đoán
-function parseSrt(raw){
-  const T=/^\[?((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?)\]?/, out=[];
-  let cur=null;
-  for(let l of raw.split(/\r?\n/)){
-    l=l.replace(/<[^>]*>/g,'').trim();
-    const m=l.match(T);
-    if(m){
-      let rest=l.slice(m[0].length), b=0;
-      const to=rest.match(/^\s*-->\s*([\d:.,]+)/);
-      if(to){b=toSec(to[1]);rest=''}
-      // bản chép lời hay dính chữ đọc giờ, ví dụ "1 phút, 5 giây"
-      rest=rest.replace(/^\s*(\d+\s*(giờ|phút|giây|hours?|minutes?|seconds?)[, ]*)+/i,'').trim();
-      cur={a:toSec(m[1]),b,t:rest}; out.push(cur);
-    }else if(!l) { if(cur?.t) cur=null }
-    else if(cur&&!/^\d+$/.test(l)) cur.t=(cur.t+' '+l).trim();
-  }
-  const list=out.filter(x=>x.t).sort((x,y)=>x.a-y.a);
-  list.forEach((x,i)=>{const n=list[i+1]?.a, e=x.b||Math.min(n??x.a+4,x.a+7); x.b=n>x.a?Math.min(e,n):e});
-  return list;
-}
-
-// Chỉ dịch chữ. AI gộp các dòng liền nhau thành câu, giờ lấy theo số dòng
-async function askText(model,lines){
-  const prompt=`Bạn là dịch giả phụ đề tiếng Việt, rành nhất Minecraft ARG nhưng dịch được mọi thể loại. Dưới đây là lời thoại chép tự động, đánh số "i", có thể thiếu dấu câu, ngắt giữa câu hoặc nghe nhầm tên riêng.
-- Gộp các dòng liền nhau thành từng câu hoặc vế trọn ý, rồi dịch. Mỗi mục trả về gồm "from", "to" (số dòng đầu và cuối) và "text".
-- Mỗi mục thường gộp 1 đến 3 dòng, dưới 45 ký tự. Câu dài thì chia thành nhiều mục, mỗi mục đúng với phần thoại của các dòng đó. Không đảo ý sang mục khác.
-- Phải phủ hết mọi dòng, theo thứ tự, không chồng nhau.
-- Đúng nghĩa, mượt như người Việt kể chuyện, giữ không khí từng cảnh, xưng hô và thuật ngữ nhất quán.
-- Giữ nguyên tên riêng, tên kênh, mã, số. Từ tiếng Anh khác thì dịch, trừ từ người chơi Việt quen dùng (video, gameplay, server, skin, tên mob, block). Không thêm chú thích.
-- "memo": ghi chú tối đa 120 từ cho đoạn sau (nhân vật, xưng hô, thuật ngữ, diễn biến).
-Tiêu đề video (tên riêng, mã viết đúng như ở đây): ${player?.getVideoData?.().title||'không rõ'}
-Ghi chú người dùng: ${$('note').value||'không có'}
-Ghi chú từ các đoạn trước: ${memo||'chưa có'}
-Vài câu ngay trước: ${subs.slice(-10).map(x=>x.t).join(' / ')||'không có'}
-${JSON.stringify(lines.map((x,i)=>({i,src:x.t})))}`;
-  calls++;
-  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
-    method:'POST',signal:AbortSignal.timeout(300000),headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
-    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{...(/^gemini-3/.test(model)&&{thinkingConfig:{thinkingLevel:'low'}}),responseMimeType:'application/json',
-      responseSchema:{type:'OBJECT',required:['subs','memo'],properties:{memo:{type:'STRING'},subs:{type:'ARRAY',items:{type:'OBJECT',required:['from','to','text'],properties:{from:{type:'INTEGER'},to:{type:'INTEGER'},text:{type:'STRING'}}}}}}}})});
-  const data=await res.json();
-  if(!res.ok) throw Object.assign(new Error(data.error?.message||res.status),{status:res.status,data});
-  const out=JSON.parse(data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('')||'null');
-  if(!out) throw new Error('Gemini không trả về nội dung.');
-  const seen=new Set(), list=[];
-  for(const x of out.subs){
-    const f=x.from,t=x.to;
-    if(!lines[f]||!lines[t]||t<f||!x.text) continue;
-    for(let i=f;i<=t;i++) seen.add(i);
-    list.push({a:lines[f].a,b:lines[t].b,s:lines.slice(f,t+1).map(y=>y.t).join(' '),t:x.text});
-  }
-  if(seen.size<lines.length*.97) throw new Error('Bản dịch thiếu dòng.');
   memo=out.memo;
   return list;
 }
@@ -236,125 +171,87 @@ function chunkEnd(s,dur){const e=s?s+600:300;return dur-e<180?dur:e}
 let calls=0;
 
 function cut(list){
-  const out=[];
-  for(const x of list){
+  return list.flatMap(x=>{
     const parts=split(x.t.replace(/\s+/g,' ').trim()), total=parts.join('').length||1;
     let a=x.a;
-    for(const [i,t] of parts.entries()){
-      const b=a+(x.b-x.a)*t.length/total, p=out[out.length-1];
-      // chỉ gộp tiếng ngập ngừng rất ngắn ("À thì...") với câu ngay sau
-      if(p&&p.t.length<12&&/(\.\.\.|…)$/.test(p.t)&&t[0]!=='['&&a-p.b<.6&&p.t.length+t.length<MAX){p.t+=' '+t;p.b=b}
-      else out.push({a,b,s:i?'':x.s,t});
-      a=b;
-    }
-  }
-  // cho đủ thời gian đọc nhưng không đè lên câu sau
-  out.sort((x,y)=>x.a-y.a);
-  out.forEach((x,i)=>{
-    const n=out[i+1], want=Math.max(x.b+.2,x.a+1,x.a+x.t.length/17);
-    x.b=n?Math.min(want,Math.max(n.a,x.a+.3)):want;
+    return parts.map(t=>{const b=a+(x.b-x.a)*t.length/total, item={a,b,s:x.s,t:t.replace(/,$/,'')};a=b;return item});
   });
-  return out;
 }
 
 // Lượt 2: biên tập lại cho mượt, chỉ gửi chữ. Lỗi thì giữ bản nháp.
 async function polish(list){
   if(!list.length) return list;
-  const prompt=`Bạn là biên tập viên phụ đề tiếng Việt, rành nhất Minecraft ARG nhưng dịch được mọi thể loại; giữ đúng văn phong của thể loại nêu trong ngữ cảnh. Các dòng dưới đây nối tiếp nhau; "src" là thoại gốc, "text" là bản nháp.
+  const prompt=`Bạn là biên tập viên phụ đề tiếng Việt chuyên video game, Minecraft và ARG. Các dòng dưới đây nối tiếp nhau; "src" là thoại gốc, "text" là bản nháp.
 Viết lại "text" để người Việt đọc thấy tự nhiên như người kể chuyện thật, đúng từng ý của "src":
 - Đọc cả đoạn trước khi sửa. Nối ý liền mạch giữa các dòng, dùng từ nối tự nhiên, bỏ chủ ngữ và từ thừa, tránh cấu trúc dịch sát tiếng Anh ("một trong những... mà tôi từng", "điều gì đó về", "về cơ bản").
 - Sửa nghĩa nếu bản nháp lệch "src". Không thêm, bớt, tóm tắt hay chuyển ý sang dòng khác.
 - Giữ xưng hô nhất quán và đúng không khí từng cảnh, không thô, không văn vẻ quá.
-- Dịch hết từ tiếng Anh sang tiếng Việt đúng ngữ cảnh; chỉ giữ từ người Việt quen nói trong lĩnh vực đó và nghe hay hơn (ví dụ video, online, gameplay, server). Tên riêng, mã, số giữ nguyên.
+- Dịch hết tiếng Anh sang tiếng Việt theo ngữ cảnh. Chỉ giữ tiếng Anh khi người chơi Việt quen dùng hơn (video, gameplay, hotbar, server, skin, PvP, lore, tên mob và block) cùng tên riêng, tên người chơi, tên vai, mật mã. "raw footage" là "video gốc chưa cắt ghép", "puzzle" là "câu đố", "clue" là "manh mối", "cipher" là "mật mã".
 - Không thêm chú thích.
 Ghi chú người dùng: ${$('note').value||'không có'}
 Ngữ cảnh video: ${memo}
 Vài dòng trước: ${subs.slice(-8).map(x=>x.t).join(' / ')||'không có'}
-Mỗi dòng là một phụ đề hiện trên một dòng màn hình, viết gọn dưới 45 ký tự nếu không mất ý. Nếu vẫn dài hơn, chèn dấu | trong "text" tại chỗ hết vế, mỗi phần đọc riêng vẫn trọn cụm ý.
+Mỗi phần hiển thị phải ngắn hơn 45 ký tự và trọn ý như một câu nói: diễn đạt thành các câu ngắn, chèn dấu | giữa hai câu hoặc hai vế. Ví dụ đúng: "Nhưng chờ chút đã | rốt cuộc chuyện này là sao?", "Thôi đi, thôi đi | Không lẽ mọi người…". Sai: "đoạn video tưởng chừng | nhàm chán này". Nếu chỗ định ngắt làm đứt ý thì viết lại câu, đừng cắt ngang.
+Ưu tiên câu ngắn gọn, tách ý thành câu riêng thay vì nối dài bằng dấu phẩy.
 Trả về đủ mọi "i".
 ${JSON.stringify(list.map((x,i)=>({i,src:x.s,text:x.t})))}`;
-  for(const m of [...new Set([good||$('model').value.trim(),'gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite'])]) try{
+  try{
     calls++;
-  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{
-      method:'POST',signal:AbortSignal.timeout(300000),headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
+  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent($('model').value.trim())}:generateContent`,{
+      method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
       body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',
         responseSchema:{type:'ARRAY',items:{type:'OBJECT',required:['i','text'],properties:{i:{type:'INTEGER'},text:{type:'STRING'}}}}}})});
     if(!res.ok) throw new Error(res.status);
     const data=await res.json();
     const better=new Map(JSON.parse(data.candidates[0].content.parts.filter(p=>!p.thought).map(p=>p.text||'').join('')).map(x=>[x.i,x.text]));
     return list.map((x,i)=>({...x,t:better.get(i)||x.t}));
-  }catch(e){}
-  rough++; return list;
+  }catch(e){rough++;return list}
 }
 
-let good=''; const spent=new Set();
-const why=e=>({429:'hết lượt hoặc gọi quá nhanh',503:'máy chủ đang quá tải',500:'máy chủ lỗi',404:'không có model này'})[e.status]||(e.name==='TimeoutError'?'quá 10 phút không phản hồi':'phản hồi lỗi');
-async function translate(run,label){
-  const models=[...new Set([good,$('model').value.trim(),'gemini-3.8-flash','gemini-3.7-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'].filter(Boolean))].filter(m=>!spent.has(m));
-  const out=()=>new Error('Các model đều đã hết lượt miễn phí hôm nay. Chờ sang ngày mai.');
-  if(!models.length) throw out();
+async function translate(link,start,end,label){
+  const models=[...new Set([$('model').value.trim(),'gemini-3.5-flash','gemini-3.6-flash'])];
   let err;
-  for(let i=0,tries=0;models.length&&tries<4;i++){
+  for(let i=0;i<4;i++){
     const m=models[i%models.length];
-    const msg=`${label}${err?` (${why(err)}, thử lại bằng ${m})`:''}`, t0=Date.now();
-    say(msg);
-    const tick=setInterval(()=>say(`${msg} ${Math.round((Date.now()-t0)/1000)}s`),1000);
-    try{const list=await run(m);good=m;clearInterval(tick);return list}catch(e){
-      clearInterval(tick);
+    say(`${label}${i?` (thử lại ${i}, ${m})`:''}`);
+    try{return await ask(m,link,start,end)}catch(e){
       err=e;
-      // hết lượt trong ngày: bỏ hẳn model này, không tính là một lần thử
-      if(e.status===429&&/per ?day/i.test(e.message+JSON.stringify(e.data||''))){
-        spent.add(m); models.splice(i%models.length,1); i--; if(good===m) good='';
-        continue;
-      }
-      tries++;
       if([400,401,403].includes(e.status)) break; // sai key hoặc video không đọc được, thử lại chỉ phí lượt
-      if(tries<4){
-        const d=parseFloat(e.data?.error?.details?.find(x=>x.retryDelay)?.retryDelay)||0;
-        // còn model chưa thử thì chuyển ngay, hết rồi mới chờ
-        await wait(tries<models.length?2000:Math.min(60,Math.max(d,10*i))*1000);
-      }
+      if(i<3){const d=parseFloat(e.data?.error?.details?.find(x=>x.retryDelay)?.retryDelay)||0;await wait(Math.min(60,Math.max(d,8*(i+1)))*1000)}
     }
   }
-  throw models.length?err:out();
+  throw err;
 }
 
-let lastId='';
-$('url').addEventListener('input',()=>{const id=videoId($('url').value);if(!id)return;if(lastId&&id!==lastId)$('note').value='';lastId=id});
 $('go').onclick=async()=>{
   const id=videoId($('url').value);
   if(!id||!$('key').value.trim()){$('cfg').open=true;return say('Hãy nhập API key và link YouTube hợp lệ.')}
   store('gkey',$('key').value.trim());
-  $('go').disabled=true; good=''; spent.clear();
+  $('go').disabled=true;
   try{
-    const lines=parseSrt($('srt').value);
-    if($('srt').value.trim()&&!lines.length) throw new Error('Không đọc được bản chép lời. Cần có mốc giờ như 0:05.');
-    const next=id+'|'+$('note').value+(lines.length?'|cl'+lines.length+':'+lines.reduce((h,x)=>[...x.t+x.a].reduce((v,c)=>(v*31+c.charCodeAt(0))|0,h),0):''), ck='vs5:'+next;
+    const next=id+'|'+$('note').value, ck='vs3:'+next;
     if(next!==job||$('fresh').checked){
       say('Đang mở video...'); await load(id);
-      job=next; subs=[]; memo=''; done=0; offset=+store('off:'+id)||0; rough=0;
+      job=next; subs=[]; memo=''; done=0; offset=0; rough=0;
       let old; try{old=!$('fresh').checked&&JSON.parse(store(ck))}catch(e){}
-      if(old) ({subs,memo,done,rough}=old);
+      if(old){({subs,memo,done,rough}=old);subs=cut(subs)}
       $('fresh').checked=false; showList();
     }
-    let dur=lines.length;
+    let dur=0;
     for(let i=0;i<20&&!dur;i++){dur=Math.ceil(player.getDuration());if(!dur)await wait(300)}
     if(!dur) throw new Error('Không lấy được độ dài video.');
-    // có bản chép lời thì đếm theo số dòng, mỗi lượt 200 dòng
-    const step=lines.length?s=>dur-s<260?dur:s+200:s=>chunkEnd(s,dur);
     calls=0;
     let lock; try{lock=await navigator.wakeLock.request('screen')}catch(e){}
-    let total=0; for(let s=0;s<dur;s=step(s)) total++;
-    let part=1; for(let s=0;s<done;s=step(s)) part++;
+    let total=0; for(let s=0;s<dur;s=chunkEnd(s,dur)) total++;
+    let part=1; for(let s=0;s<done;s=chunkEnd(s,dur)) part++;
     try{
       for(;done<dur;part++){
-        const end=step(done);
-        const link='https://www.youtube.com/watch?v='+id;
-        let list=await translate(lines.length?m=>askText(m,lines.slice(done,end)):m=>ask(m,link,done,end),`Đang dịch phần ${part}/${total}...`);
+        const end=chunkEnd(done,dur);
+        let list=await translate('https://www.youtube.com/watch?v='+id,done,end,`Đang dịch phần ${part}/${total}...`);
         const before=subs, add=l=>before.concat(cut(l)).sort((x,y)=>x.a-y.a);
         if($('edit').checked){
           subs=add(list); showList();
-          say(`Đã có bản nháp, đang biên tập phần ${part}/${total}...`);
+          say(`Đã có bản nháp đến phút ${Math.ceil(end/60)}, đang biên tập phần ${part}/${total}...`);
           list=await polish(list);
         }
         subs=add(list); done=end;
@@ -390,7 +287,7 @@ setInterval(()=>{
   if(over>1) $('sub').style.fontSize=parseFloat(getComputedStyle($('sub')).fontSize)/over+'px';
 },150);
 
-const shift=d=>{offset+=d;if(job)store('off:'+job.slice(0,11),offset);say(`Độ lệch phụ đề: ${offset.toFixed(1)}s`)};
+const shift=d=>{offset+=d;say(`Độ lệch phụ đề: ${offset.toFixed(1)}s`)};
 $('early').onclick=()=>shift(-.5);
 $('late').onclick=()=>shift(.5);
 $('small').onclick=()=>resize(-.1);
