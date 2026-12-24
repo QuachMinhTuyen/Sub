@@ -50,6 +50,7 @@ summary{cursor:pointer;margin:4px 0 8px}
 <label><input id="edit" type="checkbox" checked style="width:auto"> Biên tập cho mượt (gấp đôi lượt gọi)</label><br>
 <label><input id="fresh" type="checkbox" style="width:auto"> Dịch lại từ đầu, bỏ bản đã lưu</label>
 </details>
+<label>File phụ đề gốc .srt/.vtt (khớp giờ nhất)<input id="srt" type="file" accept=".srt,.vtt,text/plain,text/vtt"></label>
 <button id="go"><i data-i="play"></i>Tạo phụ đề</button>
 <p id="status" role="status"></p>
 <div id="wrap"><div id="player"></div><div id="sub"></div></div>
@@ -302,6 +303,67 @@ $('save').onclick=()=>{
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([subs.map((x,i)=>`${i+1}\n${f(x.a)} --> ${f(x.b)}\n${x.t}\n`).join('\n')],{type:'text/plain'}));
   a.download='vietsub.srt'; a.click();
+};
+
+// Chế độ file phụ đề: giữ nguyên mốc giờ gốc, AI chỉ dịch chữ
+function parseSubs(text){
+  const out=[]; let prev=[];
+  for(const block of text.replace(/\r/g,'').split(/\n\n+/)){
+    const lines=block.split('\n'), k=lines.findIndex(l=>l.includes('-->'));
+    if(k<0) continue;
+    const [a,b]=lines[k].split('-->').map(x=>toSec(x.trim().split(' ')[0]));
+    const all=lines.slice(k+1).map(l=>l.replace(/<[^>]*>/g,'').trim()).filter(Boolean);
+    const fresh=all.filter(l=>!prev.includes(l)); // phụ đề tự động hay lặp dòng cũ
+    if(all.length) prev=all;
+    if(fresh.length&&b-a>.05) out.push({a,b,s:fresh.join(' ')});
+  }
+  out.forEach((x,i)=>{if(out[i+1]&&out[i+1].a>x.a&&x.b>out[i+1].a) x.b=out[i+1].a});
+  return out;
+}
+
+async function textOnly(batch,before){
+  const prompt=`Dịch phụ đề video sang tiếng Việt, tự nhiên, đúng nghĩa, đúng không khí. Các dòng nối tiếp nhau (một câu có thể nằm ở nhiều dòng): hiểu cả câu rồi chia bản dịch theo đúng thứ tự dòng, mỗi dòng đọc không bị cụt, ngắn gọn. Mặc định xưng "tôi", dùng "mình" khi thân mật. Giữ tên riêng, tên người chơi, tên vai, mật mã; thuật ngữ game quen dùng (video, gameplay, hotbar, server, tên mob, block) giữ tiếng Anh, còn lại dịch hết. Không chú thích, không dùng dấu |.
+Ngữ cảnh: ${$('note').value||'không có'}
+Vài dòng trước: ${before||'không có'}
+Trả về đủ mọi "i".
+${JSON.stringify(batch.map((x,i)=>({i,src:x.s})))}`;
+  let err;
+  for(let n=0;n<3;n++){
+    try{
+      calls++;
+      const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent($('model').value)}:generateContent`,{
+        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},
+        body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',
+          responseSchema:{type:'ARRAY',items:{type:'OBJECT',required:['i','text'],properties:{i:{type:'INTEGER'},text:{type:'STRING'}}}}}})});
+      const data=await res.json();
+      if(!res.ok) throw new Error(data.error?.message||res.status);
+      const m=new Map(JSON.parse(data.candidates[0].content.parts.filter(p=>!p.thought).map(p=>p.text||'').join('')).map(x=>[x.i,x.text]));
+      return batch.map((x,i)=>({...x,t:m.get(i)||x.s}));
+    }catch(e){err=e;await wait(8000*(n+1))}
+  }
+  throw err;
+}
+
+const autoMode=$('go').onclick;
+$('go').onclick=async()=>{
+  const file=$('srt').files?.[0];
+  if(!file) return autoMode();
+  const id=videoId($('url').value);
+  if(!id||!$('key').value.trim()) return say('Hãy nhập API key và link YouTube hợp lệ.');
+  store('gkey',$('key').value.trim());
+  $('go').disabled=true;
+  try{
+    const cues=parseSubs(await file.text());
+    if(!cues.length) throw new Error('File không có phụ đề đúng định dạng .srt/.vtt.');
+    await load(id); job=''; subs=[]; offset=0; calls=0; showList();
+    for(let i=0;i<cues.length;i+=150){
+      say(`Đang dịch câu ${i+1}/${cues.length}...`);
+      subs=subs.concat(await textOnly(cues.slice(i,i+150),subs.slice(-10).map(x=>x.t).join(' / ')));
+      showList();
+    }
+    say(`Xong: ${subs.length} câu, dùng ${calls} lượt gọi. Nhớ bấm Tải .srt để giữ lại.`);
+  }catch(e){say('Lỗi: '+e.message)}
+  $('go').disabled=false;
 };
 </script>
 </body>
